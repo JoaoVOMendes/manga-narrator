@@ -1,0 +1,386 @@
+{
+  "title": "Mairimashita! Iruma-kun - Capítulo 1 (Páginas 1 a 5)",
+  "pages": [
+    {
+      "page_num": 1,
+      "image": "pages_iruma/page_01.png",
+      "width": 658,
+      "height": 1024,
+      "dialogues": [
+        {
+          "id": "p1_d1",
+          "character": "Narrador",
+          "preset": "narrator",
+          "voice": "pt-BR-AntonioNeural",
+          "pitch": "-5Hz",
+          "rate": "-3%",
+          "text": "Suzuki Iruma, 14 anos. E é um menino de coração amável.",
+          "panel_box": [60, 50, 620, 280],
+          "bubble_box": [115, 60, 400, 250]
+        },
+        {
+          "id": "p1_d2",
+          "character": "Pessoa",
+          "preset": "villain",
+          "voice": "pt-BR-AntonioNeural",
+          "pitch": "+0Hz",
+          "rate": "+5%",
+          "text": "Se lhe pedirem ajuda...",
+          "panel_box": [500, 300, 630, 580],
+          "bubble_box": [500, 305, 630, 430]
+        },
+        {
+          "id": "p1_d3",
+          "character": "Pessoa",
+          "preset": "villain",
+          "voice": "pt-BR-AntonioNeural",
+          "pitch": "+0Hz",
+          "rate": "+5%",
+          "text": "Então deixo com você!",
+          "panel_box": [500, 300, 630, 580],
+          "bubble_box": [520, 310, 560, 390]
+        },
+        {
+          "id": "p1_d4",
+          "character": "Iruma",
+          "preset": "hero",
+          "voice": "pt-BR-ThalitaMultilingualNeural",
+          "pitch": "+12Hz",
+          "rate": "+5%",
+          "text": "Sem problema!",
+          "panel_box": [450, 360, 520, 520],
+          "bubble_box": [450, 430, 490, 520]
+        },
+        {
+          "id": "p1_d5",
+          "character": "Narrador",
+          "preset": "narrator",
+          "voice": "pt-BR-AntonioNeural",
+          "pitch": "-5Hz",
+          "rate": "-3%",
+          "text": "Mesmo se ninguém pedir por ajuda...",
+          "panel_box": [250, 300, 440, 580],
+          "bubble_box": [380, 305, 440, 405]
+        },
+        {
+          "id": "p1_d6",
+          "character": "Idosa",
+          "preset": "hero",
+          "voice": "pt-BR-FranciscaNeural",
+          "pitch": "+5Hz",
+          "rate": "-5%",
+          "text": "Desculpe incomodá-lo.",
+          "panel_box": [250, 410, 440, 560],
+          "bubble_box": [395, 450, 440, 510]
+        },
+        {
+          "id": "p1_d7",
+          "character": "Iruma",
+          "preset": "hero",
+          "voice": "pt-BR-ThalitaMultilingualNeural",
+          "pitch": "+12Hz",
+          "rate": "+5%",
+          "text": "Não é nada demais!",
+          "panel_box": [260, 380, 330, 520],
+          "bubble_box": [260, 395, 305, 510]
+        },
+        {
+          "id": "p1_d8",
+          "character": "Pessoa",
+          "preset": "villain",
+          "voice": "pt-BR-AntonioNeural",
+          "pitch": "+0Hz",
+          "rate": "+5%",
+          "text": "Ou mesmo um pedido não razoável...",
+          "panel_box": [70, 300, 250, 580],
+          "bubble_box": [195, 305, 250, 430]
+        },
+        {
+          "id": "p1_d9",
+          "character": "Pessoa",
+          "preset": "villain",
+          "voice": "pt-BR-AntonioNeural",
+          "pitch": "+0Hz",
+          "rate": "+5%",
+          "text": "Obrigado mano!",
+          "panel_box": [70, 330, 200, 400],
+          "bubble_box": [155, 335, 195, 380]
+        },
+        {
+          "id": "p1_d10",
+          "character": "Iruma",
+          "preset": "hero",
+          "voice": "pt-BR-ThalitaMultilingualNeural",
+          "pitch": "+12Hz",
+          "rate": "+5%",
+          "text": "Ok, ok...",
+          "panel_box": [70, 400, 130, 500],
+          "bubble_box": [75, 410, 120, 495]
+        },
+        {
+          "id": "p1_d11",
+          "character": "Narrador",
+          "preset": "narrator",
+          "voice": "pt-BR-AntonioNeural",
+          "pitch": "-5Hz",
+          "rate": "-3%",
+          "text": "Ele pode fazer qualquer coisa sem uma única queixa. Até ele está admirado de como pode se tornar uma pessoa de bom coração. Mas...",
+          "panel_box": [20, 600, 630, 915],
+          "bubble_box": [120, 600, 630, 890]
+        }
+      ]
+    },
+    {
+      "page_num": 2,
+      "image": "pages_iruma/page_02.png",
+      "width": 681,
+      "height": 1024,
+      "dialogues": [
+        {
+          "id": "p2_d1",
+          "character": "Iruma",
+          "preset": "hero",
+          "voice": "pt-BR-ThalitaMultilingualNeural",
+          "pitch": "+15Hz",
+          "rate": "+15%",
+          "text": "Desta vez, isso meio... que é um exagero!!",
+          "panel_box": [40, 50, 650, 550],
+          "bubble_box": [40, 60, 650, 200]
+        },
+        {
+          "id": "p2_d2",
+          "character": "Pai do Iruma",
+          "preset": "villain",
+          "voice": "pt-BR-AntonioNeural",
+          "pitch": "+5Hz",
+          "rate": "+10%",
+          "text": "Uau! Hoje de repente me interessei em invocar demônios e não esperava conseguir um! Esse demônio disse: traga um humano pra mim e darei o seu dinheiro. Então eu assinei um contrato com ele imediatamente!",
+          "panel_box": [340, 665, 620, 955],
+          "bubble_box": [420, 670, 620, 940]
+        },
+        {
+          "id": "p2_d3",
+          "character": "Demônio Sullivan",
+          "preset": "villain",
+          "voice": "pt-BR-AntonioNeural",
+          "pitch": "-18Hz",
+          "rate": "-5%",
+          "text": "Não importa o quão longe você estiver, eu vou proteger você. Ah, vou te dar uma bota do Dom Pérignon!",
+          "panel_box": [30, 665, 335, 955],
+          "bubble_box": [230, 685, 330, 830]
+        }
+      ]
+    },
+    {
+      "page_num": 3,
+      "image": "pages_iruma/page_03.png",
+      "width": 658,
+      "height": 1024,
+      "dialogues": [
+        {
+          "id": "p3_d1",
+          "character": "Demônio Sullivan",
+          "preset": "villain",
+          "voice": "pt-BR-AntonioNeural",
+          "pitch": "-18Hz",
+          "rate": "-5%",
+          "text": "E... eu sou esse demônio! Seus pais são realmente malvados.",
+          "panel_box": [50, 0, 640, 360],
+          "bubble_box": [55, 15, 410, 345]
+        },
+        {
+          "id": "p3_d2",
+          "character": "Narrador",
+          "preset": "narrator",
+          "voice": "pt-BR-AntonioNeural",
+          "pitch": "-5Hz",
+          "rate": "-3%",
+          "text": "Geralmente, eles têm uma falta de conhecimento comum...",
+          "panel_box": [70, 395, 630, 560],
+          "bubble_box": [510, 400, 610, 525]
+        },
+        {
+          "id": "p3_d3",
+          "character": "Mãe do Iruma",
+          "preset": "hero",
+          "voice": "pt-BR-FranciscaNeural",
+          "pitch": "+8Hz",
+          "rate": "+5%",
+          "text": "Oh, meu, meu...",
+          "panel_box": [70, 395, 350, 560],
+          "bubble_box": [180, 480, 260, 545]
+        },
+        {
+          "id": "p3_d4",
+          "character": "Mãe do Iruma",
+          "preset": "hero",
+          "voice": "pt-BR-FranciscaNeural",
+          "pitch": "+8Hz",
+          "rate": "+8%",
+          "text": "Meu caro, olha! Agora o Iruma consegue ficar de pé por ele mesmo!",
+          "panel_box": [420, 580, 630, 825],
+          "bubble_box": [550, 580, 630, 720]
+        },
+        {
+          "id": "p3_d5",
+          "character": "Pai do Iruma",
+          "preset": "villain",
+          "voice": "pt-BR-AntonioNeural",
+          "pitch": "+5Hz",
+          "rate": "+10%",
+          "text": "Ótimo, ótimo! Esse é o meu filho!",
+          "panel_box": [420, 580, 630, 825],
+          "bubble_box": [425, 680, 480, 785]
+        },
+        {
+          "id": "p3_d6",
+          "character": "Pai do Iruma",
+          "preset": "villain",
+          "voice": "pt-BR-AntonioNeural",
+          "pitch": "+5Hz",
+          "rate": "+10%",
+          "text": "Então, de agora em diante, você pode caminhar sozinho!",
+          "panel_box": [30, 580, 420, 875],
+          "bubble_box": [30, 605, 180, 890]
+        }
+      ]
+    },
+    {
+      "page_num": 4,
+      "image": "pages_iruma/page_04.png",
+      "width": 669,
+      "height": 1024,
+      "dialogues": [
+        {
+          "id": "p4_d1",
+          "character": "Pai do Iruma",
+          "preset": "villain",
+          "voice": "pt-BR-AntonioNeural",
+          "pitch": "+5Hz",
+          "rate": "+8%",
+          "text": "Ótimo! Nós vamos pescar agora, o alvo é atum! Siga-me, garoto!",
+          "panel_box": [400, 20, 650, 265],
+          "bubble_box": [515, 20, 650, 215]
+        },
+        {
+          "id": "p4_d2",
+          "character": "Mãe do Iruma",
+          "preset": "hero",
+          "voice": "pt-BR-FranciscaNeural",
+          "pitch": "+8Hz",
+          "rate": "+5%",
+          "text": "Fazer uma viagem segura!",
+          "panel_box": [330, 70, 400, 150],
+          "bubble_box": [330, 70, 400, 150]
+        },
+        {
+          "id": "p4_d3",
+          "character": "Narrador",
+          "preset": "narrator",
+          "voice": "pt-BR-AntonioNeural",
+          "pitch": "-5Hz",
+          "rate": "-3%",
+          "text": "E então Iruma, com apenas 1 ano, fez o seu próprio caminho no mundo. Depois...",
+          "panel_box": [40, 20, 320, 265],
+          "bubble_box": [60, 20, 205, 245]
+        },
+        {
+          "id": "p4_d4",
+          "character": "Narrador",
+          "preset": "narrator",
+          "voice": "pt-BR-AntonioNeural",
+          "pitch": "-5Hz",
+          "rate": "-3%",
+          "text": "Ele viajou pelo mundo todo. Durante 14 anos, ele colocou sua vida na linha...",
+          "panel_box": [30, 280, 600, 560],
+          "bubble_box": [160, 360, 300, 520]
+        },
+        {
+          "id": "p4_d5",
+          "character": "Narrador",
+          "preset": "narrator",
+          "voice": "pt-BR-AntonioNeural",
+          "pitch": "-5Hz",
+          "rate": "-3%",
+          "text": "E este é o resultado de colocar-se em problemas de educação genial: então não importa o que lhe aconteça, ele continuará aceitando e superando um por um! Diga sim pra qualquer coisa!",
+          "panel_box": [270, 580, 650, 940],
+          "bubble_box": [470, 595, 645, 915]
+        },
+        {
+          "id": "p4_d6",
+          "character": "Iruma",
+          "preset": "hero",
+          "voice": "pt-BR-ThalitaMultilingualNeural",
+          "pitch": "+12Hz",
+          "rate": "+10%",
+          "text": "Mas eu não posso aceitar esse idoso demônio!",
+          "panel_box": [30, 580, 270, 940],
+          "bubble_box": [160, 590, 260, 895]
+        }
+      ]
+    },
+    {
+      "page_num": 5,
+      "image": "pages_iruma/page_05.png",
+      "width": 681,
+      "height": 1024,
+      "dialogues": [
+        {
+          "id": "p5_d1",
+          "character": "Demônio Sullivan",
+          "preset": "villain",
+          "voice": "pt-BR-AntonioNeural",
+          "pitch": "-18Hz",
+          "rate": "-3%",
+          "text": "Creio que deve estar muito irritado com seus parentes agora...",
+          "panel_box": [480, 65, 650, 445],
+          "bubble_box": [540, 85, 645, 185]
+        },
+        {
+          "id": "p5_d2",
+          "character": "Iruma",
+          "preset": "hero",
+          "voice": "pt-BR-ThalitaMultilingualNeural",
+          "pitch": "+12Hz",
+          "rate": "+5%",
+          "text": "Sim, eu estou!",
+          "panel_box": [480, 235, 555, 435],
+          "bubble_box": [500, 330, 535, 415]
+        },
+        {
+          "id": "p5_d3",
+          "character": "Iruma",
+          "preset": "hero",
+          "voice": "pt-BR-ThalitaMultilingualNeural",
+          "pitch": "+15Hz",
+          "rate": "+12%",
+          "text": "Até nos vermos novamente, eu vou dizer KORA na cara dele!!",
+          "panel_box": [120, 5, 480, 465],
+          "bubble_box": [325, 75, 480, 360]
+        },
+        {
+          "id": "p5_d4",
+          "character": "Demônio Sullivan",
+          "preset": "villain",
+          "voice": "pt-BR-AntonioNeural",
+          "pitch": "-18Hz",
+          "rate": "-3%",
+          "text": "Hmm, parece que você não tem o hábito de ficar irritado com alguém...",
+          "panel_box": [15, 155, 135, 460],
+          "bubble_box": [25, 160, 130, 450]
+        },
+        {
+          "id": "p5_d5",
+          "character": "Demônio Sullivan",
+          "preset": "villain",
+          "voice": "pt-BR-AntonioNeural",
+          "pitch": "-18Hz",
+          "rate": "-5%",
+          "text": "Eu não posso permitir que mude. Se a sua atitude mudar, pode ser bem irritante. Venha aqui... e prepare-se!",
+          "panel_box": [165, 475, 645, 955],
+          "bubble_box": [165, 485, 500, 875]
+        }
+      ]
+    }
+  ]
+}
