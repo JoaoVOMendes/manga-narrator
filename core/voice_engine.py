@@ -910,7 +910,7 @@ class EdgeTTSProvider(BaseTTSProvider):
                 await edge_tts.Communicate(text=req["spoken_text"], voice=voice, rate=rate, pitch=pitch).save(raw_temp)
                 source_file = raw_temp
                 pitch_st = float(prof.get("pitch_semitones", 0.0))
-                if abs(pitch_st) >= 0.2:
+                if abs(pitch_st) >= 0.2 and (shutil.which(FFMPEG) or os.path.exists(FFMPEG)):
                     pitch_scale = 2.0 ** (pitch_st / 12.0)
                     cmd = [FFMPEG, "-y", "-i", raw_temp, "-af", f"asetrate={int(24000 * pitch_scale)},atempo={1.0 / pitch_scale:.4f},aresample=44100", pitched_temp]
                     subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
