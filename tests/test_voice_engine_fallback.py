@@ -22,7 +22,7 @@ def _stub_edge_ok(monkeypatch, calls):
             with open(path, "wb") as f:
                 f.write(b"edge-mp3-stub")
 
-    monkeypatch.setattr(ve.edge_tts, "Communicate", FakeCommunicate)
+    monkeypatch.setattr(ve, "edge_tts", types.SimpleNamespace(Communicate=FakeCommunicate))
 
 
 def _stub_edge_fail(monkeypatch, calls):
@@ -36,7 +36,7 @@ def _stub_edge_fail(monkeypatch, calls):
     async def noop_sleep(*_args, **_kwargs):
         return None
 
-    monkeypatch.setattr(ve.edge_tts, "Communicate", FailingCommunicate)
+    monkeypatch.setattr(ve, "edge_tts", types.SimpleNamespace(Communicate=FailingCommunicate))
     monkeypatch.setattr(ve.asyncio, "sleep", noop_sleep)
 
 
