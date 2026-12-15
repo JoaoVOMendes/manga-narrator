@@ -68,7 +68,8 @@ def _mkssml_ptbr(tc, escaped_text):
         "</speak>"
     )
 
-edge_tts.communicate.mkssml = _mkssml_ptbr
+if edge_tts is not None:
+    edge_tts.communicate.mkssml = _mkssml_ptbr
 
 _GEMINI_CLIENT = None
 def get_gemini_client():
