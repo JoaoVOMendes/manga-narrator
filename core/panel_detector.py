@@ -1,7 +1,21 @@
+import json
 import os
-import cv2
-import numpy as np
-import onnxruntime as ort
+from collections import defaultdict
+from pathlib import Path
+from typing import Any, Mapping
+
+try:
+    import cv2
+except ImportError:
+    cv2 = None
+try:
+    import numpy as np
+except ImportError:
+    np = None
+try:
+    import onnxruntime as ort
+except ImportError:
+    ort = None
 
 MODEL_PATH = r"E:\IdeaForge\projects\manga-narrator\assets\models\manga_panel_detector_fp32_1024.onnx"
 DEFAULT_DETECTOR_ENGINE = os.environ.get("MANGA_DETECTOR_ENGINE", "koharu").lower()
@@ -10,6 +24,8 @@ _YOLO_SESSION = None
 
 def get_yolo_session():
     global _YOLO_SESSION
+    if ort is None:
+        raise RuntimeError("onnxruntime is required for YOLO panel detection")
     if _YOLO_SESSION is None and os.path.exists(MODEL_PATH):
         if "DmlExecutionProvider" in ort.get_available_providers():
             try:
@@ -246,6 +262,8 @@ def _detect_panels_yolo_onnx(image_path, conf_thresh=0.35):
     Legacy/fallback detector using YOLO26n-Manga109 ONNX model + Bleed Panel Recovery + Caption Fusion + Recursive XY-Cut Reading Order.
     Returns (ordered_panels, text_boxes) where boxes are in [ymin, xmin, ymax, xmax] format.
     """
+    if cv2 is None or np is None:
+        raise RuntimeError("opencv-python and numpy are required for YOLO panel detection")
     img = cv2.imread(image_path)
     if img is None:
         return [], []
@@ -527,3 +545,110 @@ def detect_panels_autonomous(image_path):
             'h': int(y2 - y1)
         })
     return res
+
+
+def _normalize_box_4(raw_box: Any) -> list[int]:
+    if not isinstance(raw_box, (list, tuple)) or len(raw_box) < 4:
+        raise ValueError(f"Expected 4-element bounding box, got {raw_box!r}")
+    return [int(round(float(v))) for v in raw_box[:4]]
+
+
+def parse_mokuro_document(source: str | Path | Mapping[str, Any], *, sort_rtl: bool = True) -> dict[str, Any]:
+    """Parse .mokuro JSON (pages -> blocks -> lines/bbox) into normalized dicts."""
+    if isinstance(source, (str, Path)):
+        payload = json.loads(Path(source).read_text(encoding="utf-8"))
+    elif isinstance(source, Mapping):
+        payload = dict(source)
+    else:
+        raise TypeError("source must be a file path or mapping")
+
+    raw_pages = payload.get("pages")
+    if not isinstance(raw_pages, list):
+        raise ValueError("Invalid .mokuro schema: 'pages' must be a list")
+
+    pages: list[dict[str, Any]] = []
+    for page in raw_pages:
+        if not isinstance(page, Mapping):
+            raise ValueError("Invalid .mokuro schema: each page must be a mapping")
+        blocks: list[dict[str, Any]] = []
+        for blk in page.get("blocks") or []:
+            xyxy = _normalize_box_4(blk.get("box") if blk.get("box") is not None else blk.get("bbox"))
+            lines = [str(line) for line in (blk.get("lines") or [])]
+            blocks.append({
+                "box": [xyxy[1], xyxy[0], xyxy[3], xyxy[2]],
+                "xyxy": xyxy,
+                "lines": lines,
+                "text": " ".join(ln.strip() for ln in lines if ln.strip()),
+                "vertical": bool(blk.get("vertical", True)),
+                "font_size": float(blk.get("font_size", 0.0) or 0.0),
+                "lines_coords": [list(poly) for poly in (blk.get("lines_coords") or [])],
+            })
+        if sort_rtl and len(blocks) > 1:
+            queues: dict[tuple[int, int, int, int], list[dict[str, Any]]] = defaultdict(list)
+            for blk in blocks:
+                queues[tuple(blk["box"])].append(blk)
+            blocks = [queues[tuple(b)].pop(0) for b in sort_bubbles_inside_panel_rtl([b["box"] for b in blocks])]
+        pages.append({
+            "version": str(page.get("version") or payload.get("version") or "0.2.0"),
+            "img_path": str(page.get("img_path") or ""),
+            "img_width": int(page.get("img_width") or 0),
+            "img_height": int(page.get("img_height") or 0),
+            "blocks": blocks,
+        })
+    return {
+        "version": str(payload.get("version") or "0.2.0"),
+        "title": str(payload.get("title") or ""),
+        "title_uuid": str(payload.get("title_uuid") or ""),
+        "volume": str(payload.get("volume") or ""),
+        "volume_uuid": str(payload.get("volume_uuid") or ""),
+        "pages": pages,
+    }
+
+
+def export_mokuro_document(
+    pages: list[Mapping[str, Any]],
+    output_path: str | Path | None = None,
+    *,
+    title: str = "",
+    volume: str = "",
+    version: str = "0.2.0",
+    coord_format: str = "xyxy",
+) -> dict[str, Any]:
+    """Build (and optionally write) a .mokuro JSON document with pages -> blocks -> lines/bbox."""
+    if coord_format not in {"xyxy", "yxyx"}:
+        raise ValueError("coord_format must be 'xyxy' or 'yxyx'")
+    serialized_pages: list[dict[str, Any]] = []
+    for page in pages:
+        serialized_blocks: list[dict[str, Any]] = []
+        for blk in page.get("blocks") or []:
+            if blk.get("xyxy") is not None:
+                xyxy = _normalize_box_4(blk["xyxy"])
+            else:
+                raw_box = _normalize_box_4(blk.get("box") if blk.get("box") is not None else blk.get("bbox"))
+                xyxy = [raw_box[1], raw_box[0], raw_box[3], raw_box[2]] if coord_format == "yxyx" else raw_box
+            raw_lines = blk.get("lines")
+            if raw_lines is None:
+                text_val = str(blk.get("text") or "").strip()
+                lines = [ln for ln in text_val.splitlines() if ln.strip()] if text_val else []
+            else:
+                lines = [str(ln) for ln in raw_lines]
+            serialized_blocks.append({
+                "box": xyxy,
+                "vertical": bool(blk.get("vertical", True)),
+                "font_size": float(blk.get("font_size", 16.0) or 16.0),
+                "lines_coords": [list(poly) for poly in (blk.get("lines_coords") or [])],
+                "lines": lines,
+            })
+        serialized_pages.append({
+            "version": str(page.get("version") or version),
+            "img_width": int(page.get("img_width") or 0),
+            "img_height": int(page.get("img_height") or 0),
+            "img_path": str(page.get("img_path") or ""),
+            "blocks": serialized_blocks,
+        })
+    doc = {"version": version, "title": title, "title_uuid": "", "volume": volume, "volume_uuid": "", "pages": serialized_pages}
+    if output_path is not None:
+        out = Path(output_path)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(json.dumps(doc, ensure_ascii=False, indent=2), encoding="utf-8")
+    return doc
