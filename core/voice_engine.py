@@ -8,10 +8,18 @@ import asyncio
 import subprocess
 import itertools
 import urllib.request
-import edge_tts
-import edge_tts.communicate
-from elevenlabs.client import ElevenLabs
-from elevenlabs import VoiceSettings
+try:
+    import edge_tts
+    import edge_tts.communicate
+except ImportError:
+    edge_tts = None
+
+try:
+    from elevenlabs.client import ElevenLabs
+    from elevenlabs import VoiceSettings
+except ImportError:
+    ElevenLabs = None
+    VoiceSettings = None
 
 import shutil
 
