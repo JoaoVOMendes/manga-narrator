@@ -2,29 +2,114 @@ import os
 import json
 import asyncio
 import sys
+from pathlib import Path
+from typing import Any, Mapping
 
 # Ensure core modules importable
-sys.path.append('E:/IdeaForge/projects/manga-narrator')
-from core.voice_engine import synthesize_speech
-from core.video_composer import compose_clean_manga_video
+_PROJECT_ROOT = str(Path(__file__).resolve().parent.parent)
+if _PROJECT_ROOT not in sys.path:
+    sys.path.append(_PROJECT_ROOT)
+
+from core.subtitle_aligner import export_ass_subtitles, mokuro_to_narration_groups
+from core.voice_engine import is_local_only_mode, synthesize_speech
+
+
+def _build_scenes_from_mokuro(
+    mokuro_source: str | Path | Mapping[str, Any],
+    *,
+    default_character: str = "Narrador",
+    sort_rtl: bool = True,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    groups = mokuro_to_narration_groups(
+        mokuro_source,
+        default_character=default_character,
+        sort_rtl=sort_rtl,
+    )
+    scenes: list[dict[str, Any]] = []
+    for grp in groups:
+        timings = grp.get("_dlg_timings") or []
+        dlg = timings[0] if timings else {}
+        scenes.append({
+            "page_index": grp["page_index"],
+            "block_index": grp["block_index"],
+            "img_path": grp["img_path"],
+            "bbox": list(grp["bbox"]),
+            "character": str(dlg.get("character") or default_character),
+            "text": grp["text"],
+            "words": list(dlg.get("words") or []),
+        })
+    return groups, scenes
+
+
+async def process_mokuro_local(
+    mokuro_source: str | Path | Mapping[str, Any],
+    output_dir: str | Path,
+    *,
+    obra_config: Mapping[str, Any] | None = None,
+    default_character: str = "Narrador",
+    sort_rtl: bool = True,
+    local_only: bool | None = None,
+) -> dict[str, Any]:
+    """Run deterministic 100% local narration pipeline from a .mokuro layout without cloud keys."""
+    use_local = True if local_only is None else bool(local_only)
+    out_root = Path(output_dir)
+    audio_dir = out_root / "03_audio_tracks"
+    out_root.mkdir(parents=True, exist_ok=True)
+    audio_dir.mkdir(parents=True, exist_ok=True)
+
+    groups, scenes = _build_scenes_from_mokuro(
+        mokuro_source,
+        default_character=default_character,
+        sort_rtl=sort_rtl,
+    )
+    cfg = dict(obra_config or {})
+    audio_files: list[str] = []
+    for idx, scene in enumerate(scenes, start=1):
+        safe_char = "".join(c if c.isalnum() or c in ("-", "_") else "_" for c in scene["character"]).strip("_") or "Narrador"
+        out_audio = audio_dir / f"scene_{idx:03d}_{safe_char}.wav"
+        scene["audio_file"] = str(out_audio)
+        if not out_audio.exists() or out_audio.stat().st_size == 0:
+            await synthesize_speech(scene["text"], scene["character"], cfg, str(out_audio), local_only=use_local)
+        audio_files.append(str(out_audio))
+
+    script_path = out_root / "02_script_analysis.json"
+    script_payload = {"mode": "mokuro_local", "local_only": use_local, "scenes": scenes}
+    script_path.write_text(json.dumps(script_payload, indent=2, ensure_ascii=False), encoding="utf-8")
+
+    ass_path = out_root / "subtitles.ass"
+    export_ass_subtitles(groups, str(ass_path))
+
+    return {
+        "mode": "mokuro_local",
+        "local_only": use_local,
+        "scene_count": len(scenes),
+        "audio_files": audio_files,
+        "script_path": str(script_path),
+        "ass_path": str(ass_path),
+        "scenes": scenes,
+    }
+
 
 async def process_chapter(manga_slug, cap_name):
-    base_dir = f"E:/IdeaForge/projects/manga-narrator/mangas/{manga_slug}"
+    base_dir = f"{_PROJECT_ROOT}/mangas/{manga_slug}"
     cap_dir = f"{base_dir}/{cap_name}"
-    
-    # 1. Load Obra Characters Master Form
+
     obra_config_path = f"{base_dir}/obra_characters.json"
     if not os.path.exists(obra_config_path):
         print(f"Error: {obra_config_path} not found!")
-        return
+        return None
 
     with open(obra_config_path, 'r', encoding='utf-8') as f:
         obra_config = json.load(f)
 
+    if is_local_only_mode():
+        mokuro_candidates = sorted(Path(cap_dir).glob("*.mokuro"))
+        if mokuro_candidates:
+            return await process_mokuro_local(mokuro_candidates[0], cap_dir, obra_config=obra_config, local_only=True)
+
     # 2. Load Chapter Script (Detected dialogues and panels)
     script_path = f"{cap_dir}/02_script_analysis.json"
     if not os.path.exists(script_path):
-        # We prepare chapter 1 script directly from our previous detection
         from prepare_cap1_script import create_cap1_script
         create_cap1_script()
 
@@ -54,15 +139,17 @@ async def process_chapter(manga_slug, cap_name):
     # 4. Video Rendering (YouTube Horizontal 1080p)
     out_dir = f"{cap_dir}/04_output"
     os.makedirs(out_dir, exist_ok=True)
-    
+
+    from core.video_composer import render_manga_video
     video_horizontal = f"{out_dir}/video_horizontal_1080p.mp4"
-    compose_clean_manga_video(script_path, video_horizontal, width=1920, height=1080)
+    render_manga_video(chapter_script["scenes"], video_horizontal, format_type="youtube")
 
     print(f"\n=======================================================")
     print(f"CAPÍTULO CONCLUÍDO COM SUCESSO!")
     print(f"Local do Vídeo: {video_horizontal}")
     print(f"=======================================================")
+    return {"video": video_horizontal, "script_path": script_path}
+
 
 if __name__ == '__main__':
-    # Test on cap_001
     asyncio.run(process_chapter("mairimashita-iruma-kun", "cap_001"))

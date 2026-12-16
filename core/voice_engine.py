@@ -38,8 +38,15 @@ _ELEVEN_CLIENT = None
 eleven_client = None
 
 
+def is_local_only_mode() -> bool:
+    """Return True when MANGA_LOCAL_ONLY enables deterministic offline-only synthesis."""
+    return str(os.getenv("MANGA_LOCAL_ONLY", "")).strip().lower() in {"1", "true", "yes", "on"}
+
+
 def get_eleven_client():
     global _ELEVEN_CLIENT, eleven_client, ELEVEN_API_KEY
+    if is_local_only_mode():
+        return None
     api_key = _get_env_api_key("ELEVEN_API_KEY", "ELEVENLABS_API_KEY") or ELEVEN_API_KEY
     if not api_key:
         return None
@@ -74,6 +81,8 @@ if edge_tts is not None:
 _GEMINI_CLIENT = None
 def get_gemini_client():
     global _GEMINI_CLIENT, GEMINI_API_KEY
+    if is_local_only_mode():
+        return None
     api_key = _get_env_api_key("GEMINI_API_KEY", "GOOGLE_API_KEY") or GEMINI_API_KEY
     if not api_key:
         return None
@@ -849,6 +858,8 @@ class CloudTTSProvider(BaseTTSProvider):
     name = "cloud"
 
     async def synthesize(self, req: dict) -> bool:
+        if is_local_only_mode():
+            return False
         out_path, char_info, prof = req["out_path"], req["char_info"], req["prof"]
         engine, voice_id, spoken_text = req["engine"], req["voice_id"], req["spoken_text"]
         emotion, is_narrator = req["emotion"], req["is_narrator"]
@@ -901,6 +912,8 @@ class EdgeTTSProvider(BaseTTSProvider):
     name = "edge"
 
     async def synthesize(self, req: dict) -> bool:
+        if is_local_only_mode():
+            return False
         out_path, prof, char_info = req["out_path"], req["prof"], req["char_info"]
         voice = prof.get("base", "pt-BR-FranciscaNeural" if char_info.get("genero") == "feminino" else "pt-BR-AntonioNeural")
         rate, pitch = adjust_expressive_prosody(req["text"], prof.get("rate", "+4%"), prof.get("pitch", "+0Hz"), emotion=req["emotion"])
@@ -935,10 +948,17 @@ class EdgeTTSProvider(BaseTTSProvider):
 _TTS_PROVIDER_REGISTRY = {"kokoro": KokoroTTSProvider, "f5": F5TTSProvider, "edge": EdgeTTSProvider, "cloud": CloudTTSProvider}
 
 
-def create_tts_provider(provider_name=None, *, fallback_to_offline=True) -> BaseTTSProvider:
+def create_tts_provider(provider_name=None, *, fallback_to_offline=True, local_only=None) -> BaseTTSProvider:
     """Explicit TTS provider factory supporting kokoro|f5|edge|cloud with safe offline fallback."""
+    use_local = is_local_only_mode() if local_only is None else bool(local_only)
     raw = provider_name if provider_name is not None else os.getenv("MANGA_TTS_PROVIDER", "")
     normalized = normalize_tts_provider(raw)
+    if use_local:
+        if normalized in {"kokoro", "f5"}:
+            return _TTS_PROVIDER_REGISTRY[normalized]()
+        if not fallback_to_offline:
+            raise ValueError(f"Unsupported MANGA_TTS_PROVIDER in local-only mode: {raw!r}")
+        return KokoroTTSProvider()
     if normalized in _TTS_PROVIDER_REGISTRY:
         return _TTS_PROVIDER_REGISTRY[normalized]()
     if not fallback_to_offline:
@@ -948,9 +968,15 @@ def create_tts_provider(provider_name=None, *, fallback_to_offline=True) -> Base
     return EdgeTTSProvider()
 
 
-def build_tts_fallback_chain(provider_name=None, engine_hint=None) -> list[BaseTTSProvider]:
-    """Resolve ordered provider chain with safe offline fallback to Edge-TTS."""
+def build_tts_fallback_chain(provider_name=None, engine_hint=None, *, local_only=None) -> list[BaseTTSProvider]:
+    """Resolve ordered provider chain with safe offline fallback to Edge-TTS or local-only chain."""
+    use_local = is_local_only_mode() if local_only is None else bool(local_only)
     raw = provider_name if provider_name is not None else os.getenv("MANGA_TTS_PROVIDER", "")
+    if use_local:
+        normalized = normalize_tts_provider(raw)
+        if normalized == "f5" or (not str(raw or "").strip() and normalize_tts_provider(engine_hint) == "f5"):
+            return [F5TTSProvider(), KokoroTTSProvider()]
+        return [KokoroTTSProvider(), F5TTSProvider()]
     if str(raw or "").strip():
         primary = create_tts_provider(raw, fallback_to_offline=True)
         return [primary] if primary.name == "edge" else [primary, EdgeTTSProvider()]
@@ -959,8 +985,8 @@ def build_tts_fallback_chain(provider_name=None, engine_hint=None) -> list[BaseT
     return [CloudTTSProvider(), EdgeTTSProvider()]
 
 
-async def synthesize_speech(text, character_name, obra_config, out_path, emotion="neutro"):
-    """Synthesize speech via MANGA_TTS_PROVIDER factory with offline Edge-TTS and silent fallback."""
+async def synthesize_speech(text, character_name, obra_config, out_path, emotion="neutro", *, local_only=None):
+    """Synthesize speech via MANGA_TTS_PROVIDER factory with offline Edge-TTS or local-only silent fallback."""
     char_info = obra_config.get("characters", {}).get(character_name)
     if out_path:
         os.makedirs(os.path.dirname(os.path.abspath(out_path)), exist_ok=True)
@@ -977,7 +1003,7 @@ async def synthesize_speech(text, character_name, obra_config, out_path, emotion
         "char_info": char_info, "engine": engine, "voice_id": voice_id, "prof": prof,
         "out_path": out_path, "emotion": emotion, "is_narrator": "narrad" in str(character_name or "").strip().lower(),
     }
-    for provider in build_tts_fallback_chain(engine_hint=engine):
+    for provider in build_tts_fallback_chain(engine_hint=engine, local_only=local_only):
         if await provider.synthesize(req):
             return out_path
     return _write_silent_audio(out_path, duration_sec=1.2)
