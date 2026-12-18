@@ -480,14 +480,40 @@ def adjust_expressive_prosody(text, base_rate, base_pitch, emotion="neutro"):
     return f"{r_val:+d}%", f"{p_val:+d}Hz"
 
 
+_MANGA_ONOMATOPOEIA_RULES = (
+    (r'\b[Dd]oki[-\s]*[Dd]oki\b', 'Tum tum'),
+    (r'\b[Bb]a[-\s]*[Dd]ump\b', 'Tum tum'),
+    (r'\b[Gg]asp\b', 'Arf'),
+    (r'\b[Ss]igh\b', 'Ah'),
+    (r'\b[Gg]ulp\b', 'Glup'),
+    (r'\b[Tt]ch\b', 'Tsc'),
+    (r'\b[Kk]ya+h?\b', 'Ai'),
+    (r'\b[Nn]ani\b', 'O quê'),
+    (r'\b[Bb]aka+\b', 'Idiota'),
+    (r'\b[Bb]oom+\b', 'Bum'),
+    (r'\b[Cc]rash+\b', 'Crásh'),
+    (r'\b[Ss]lash+\b', 'Zás'),
+)
+
+
 def normalize_manga_text_for_tts(text):
     """
-    Normalizes manga dialogue and foreign proper nouns into phonetic Brazilian Portuguese
-    so TTS engines never switch to English/Spanish/Japanese pronunciation.
+    Normalizes manga dialogue, punctuation, onomatopoeia, and foreign proper nouns
+    into phonetic Brazilian Portuguese for deterministic TTS pronunciation.
     """
-    t = text.strip()
+    t = str(text or "").strip()
+    if not t:
+        return ""
     if t.isupper() and len(t) > 1:
         t = t.capitalize()
+    t = t.replace("…", "...")
+    t = re.sub(r'\.{4,}', '...', t)
+    t = re.sub(r'\s*[—–]\s*', ', ', t)
+    t = re.sub(r'!{3,}', '!!', t)
+    t = re.sub(r'\?{3,}', '??', t)
+    t = re.sub(r'(?:!\?|\?!)[!?]*', '?!', t)
+    t = re.sub(r'\s+([,.!?;:])', r'\1', t)
+    t = re.sub(r'\s+', ' ', t)
     t = re.sub(r'\b[Bb]orn:\s*', '', t)
     t = re.sub(r'\b[Ee][Hh]\b', 'Éé', t)
     t = re.sub(r'\b[Uu][Hh]\b', 'Ãn', t)
@@ -500,7 +526,8 @@ def normalize_manga_text_for_tts(text):
     t = re.sub(r'\b[Yy][Ee][Aa][Hh]\b', 'Isso', t)
     t = re.sub(r'\b[Rr]eally\b', 'Sério', t)
     t = re.sub(r'\b[Oo][Kk]\b', 'Tudo bem', t)
-    t = re.sub(r'\b[Dd]oki\s+[Dd]oki\b', 'Tum tum', t)
+    for pattern, repl in _MANGA_ONOMATOPOEIA_RULES:
+        t = re.sub(pattern, repl, t)
     t = re.sub(r'\b[Oo]ji-san\b', 'vovô', t)
     t = re.sub(r'\b[Kk]ora\b', 'Ei', t)
     t = re.sub(r'\b[Ii]ruma-kun\b', 'Irúma-kun', t)
@@ -908,6 +935,26 @@ class CloudTTSProvider(BaseTTSProvider):
         return False
 
 
+def resolve_edge_voice(prof=None, char_info=None, *, voice_id=None) -> str:
+    """Resolve PT-BR Edge-TTS neural voice from profile, character metadata, or voice_id."""
+    profile = prof if isinstance(prof, dict) else (VOICE_PROFILES.get(voice_id) if voice_id else None)
+    if isinstance(profile, dict):
+        base = str(profile.get("base") or "").strip()
+        if base:
+            return base
+    info = char_info if isinstance(char_info, dict) else {}
+    explicit = str(info.get("edge_voice") or "").strip()
+    if explicit:
+        return explicit
+    char_vid = info.get("voice_id")
+    if char_vid in VOICE_PROFILES and VOICE_PROFILES[char_vid].get("base"):
+        return str(VOICE_PROFILES[char_vid]["base"]).strip()
+    genero = str(info.get("genero") or "").strip().lower()
+    if genero in ("feminino", "female", "f") or (isinstance(profile, dict) and profile.get("is_female")):
+        return "pt-BR-FranciscaNeural"
+    return "pt-BR-AntonioNeural"
+
+
 class EdgeTTSProvider(BaseTTSProvider):
     name = "edge"
 
@@ -915,7 +962,7 @@ class EdgeTTSProvider(BaseTTSProvider):
         if is_local_only_mode():
             return False
         out_path, prof, char_info = req["out_path"], req["prof"], req["char_info"]
-        voice = prof.get("base", "pt-BR-FranciscaNeural" if char_info.get("genero") == "feminino" else "pt-BR-AntonioNeural")
+        voice = resolve_edge_voice(prof, char_info, voice_id=req.get("voice_id"))
         rate, pitch = adjust_expressive_prosody(req["text"], prof.get("rate", "+4%"), prof.get("pitch", "+0Hz"), emotion=req["emotion"])
         raw_temp, pitched_temp, matched_temp = out_path + ".raw.mp3", out_path + ".pitched.wav", out_path + ".matched.wav"
         for attempt in range(3):
