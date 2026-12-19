@@ -1,4 +1,7 @@
+import pytest
+
 from core.audio_fx import _parse_body_freq
+from core.panel_detector import filter_empty_mokuro_blocks, validate_mokuro_page_order
 from core.subtitle_aligner import (
     _expand_token_for_alignment,
     _int_to_pt_words,
@@ -44,3 +47,42 @@ def test_normalize_manga_text_punctuation_and_onomatopoeia():
     assert normalize_manga_text_for_tts("HEY…  Iruma —  doki-doki!!!!") == "Ei... Irúma, Tum tum!!"
     assert normalize_manga_text_for_tts("Nani?!?? Boom... tch !") == "O quê?! Bum... Tsc!"
     assert normalize_manga_text_for_tts("Gasp!! Kyaaah...") == "Arf!! Ai..."
+
+
+def test_filter_empty_mokuro_blocks_drops_blank_bubbles():
+    doc = {
+        "version": "0.2.0",
+        "pages": [
+            {
+                "img_path": "page_001.png",
+                "blocks": [
+                    {"box": [0, 0, 10, 10], "lines": ["  ", "\t"]},
+                    {"box": [10, 10, 40, 40], "lines": ["", "Oi! ", "  "], "text": ""},
+                ],
+            },
+            {"img_path": "page_002.png", "blocks": [{"box": [0, 0, 5, 5], "lines": []}]},
+        ],
+    }
+    kept_all_pages = filter_empty_mokuro_blocks(doc)
+    assert len(kept_all_pages["pages"]) == 2
+    assert [b["lines"] for b in kept_all_pages["pages"][0]["blocks"]] == [["Oi! "]]
+    assert kept_all_pages["pages"][1]["blocks"] == []
+
+    non_empty_pages = filter_empty_mokuro_blocks(doc, drop_empty_pages=True)
+    assert [p["img_path"] for p in non_empty_pages["pages"]] == ["page_001.png"]
+
+
+def test_validate_mokuro_page_order_checks_natural_order_and_duplicates():
+    ordered = {"pages": [{"img_path": "page_2.png"}, {"img_path": "page_10.png"}]}
+    assert [p["img_path"] for p in validate_mokuro_page_order(ordered)["pages"]] == ["page_2.png", "page_10.png"]
+
+    unordered = {"pages": [{"img_path": "page_10.png"}, {"img_path": "page_2.png"}]}
+    with pytest.raises(ValueError, match="page order"):
+        validate_mokuro_page_order(unordered)
+
+    reordered = validate_mokuro_page_order(unordered, sort_if_unordered=True)
+    assert [p["img_path"] for p in reordered["pages"]] == ["page_2.png", "page_10.png"]
+
+    duplicated = {"pages": [{"img_path": "page_1.png"}, {"img_path": "page_1.png"}]}
+    with pytest.raises(ValueError, match="Duplicate"):
+        validate_mokuro_page_order(duplicated)

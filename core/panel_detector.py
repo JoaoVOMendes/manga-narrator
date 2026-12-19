@@ -1,5 +1,6 @@
 import json
 import os
+import re
 from collections import defaultdict
 from pathlib import Path
 from typing import Any, Mapping
@@ -652,3 +653,72 @@ def export_mokuro_document(
         out.parent.mkdir(parents=True, exist_ok=True)
         out.write_text(json.dumps(doc, ensure_ascii=False, indent=2), encoding="utf-8")
     return doc
+
+
+def filter_empty_mokuro_blocks(
+    doc: Mapping[str, Any],
+    *,
+    drop_empty_pages: bool = False,
+) -> dict[str, Any]:
+    """Remove empty or whitespace-only .mokuro text blocks before TTS synthesis."""
+    raw_pages = doc.get("pages")
+    if not isinstance(raw_pages, list):
+        raise ValueError("Invalid .mokuro schema: 'pages' must be a list")
+
+    filtered_pages: list[dict[str, Any]] = []
+    for page in raw_pages:
+        if not isinstance(page, Mapping):
+            raise ValueError("Invalid .mokuro schema: each page must be a mapping")
+        kept_blocks: list[dict[str, Any]] = []
+        for blk in page.get("blocks") or []:
+            lines = [str(ln) for ln in (blk.get("lines") or []) if str(ln).strip()]
+            text = str(blk.get("text") or "").strip() or " ".join(ln.strip() for ln in lines)
+            if not text:
+                continue
+            kept = dict(blk)
+            kept["lines"] = lines if lines else [text]
+            if "text" in kept or blk.get("text") is not None:
+                kept["text"] = text
+            kept_blocks.append(kept)
+        if drop_empty_pages and not kept_blocks:
+            continue
+        filtered_pages.append({**page, "blocks": kept_blocks})
+    return {**doc, "pages": filtered_pages}
+
+
+def _mokuro_page_sort_key(page: Mapping[str, Any]) -> tuple[Any, ...]:
+    if page.get("page_index") is not None:
+        return (0, int(page["page_index"]), str(page.get("img_path") or ""))
+    img_path = str(page.get("img_path") or "").strip()
+    parts = [(0, int(p)) if p.isdigit() else (1, p.lower()) for p in re.split(r"(\d+)", img_path) if p]
+    return (1, tuple(parts))
+
+
+def validate_mokuro_page_order(
+    doc: Mapping[str, Any],
+    *,
+    sort_if_unordered: bool = False,
+) -> dict[str, Any]:
+    """Validate (or naturally reorder) .mokuro pages and reject duplicate img_path entries."""
+    raw_pages = doc.get("pages")
+    if not isinstance(raw_pages, list):
+        raise ValueError("Invalid .mokuro schema: 'pages' must be a list")
+
+    seen_paths: set[str] = set()
+    pages: list[dict[str, Any]] = []
+    for page in raw_pages:
+        if not isinstance(page, Mapping):
+            raise ValueError("Invalid .mokuro schema: each page must be a mapping")
+        img_path = str(page.get("img_path") or "").strip()
+        if img_path:
+            if img_path in seen_paths:
+                raise ValueError(f"Duplicate .mokuro page img_path: {img_path!r}")
+            seen_paths.add(img_path)
+        pages.append(dict(page))
+
+    ordered = sorted(pages, key=_mokuro_page_sort_key)
+    if [id(p) for p in ordered] != [id(p) for p in pages]:
+        if not sort_if_unordered:
+            raise ValueError("Invalid .mokuro page order: pages are not sorted in natural order")
+        pages = ordered
+    return {**doc, "pages": pages}
