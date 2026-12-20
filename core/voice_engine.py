@@ -506,14 +506,15 @@ def normalize_manga_text_for_tts(text):
         return ""
     if t.isupper() and len(t) > 1:
         t = t.capitalize()
-    t = t.replace("…", "...")
+    t = re.sub(r'\s*\[pausa\]\s*', '... ', t.replace("…", "..."), flags=re.IGNORECASE)
     t = re.sub(r'\.{4,}', '...', t)
+    t = re.sub(r'\.{3,}(?:\s*\.{3,})+', '...', t)
     t = re.sub(r'\s*[—–]\s*', ', ', t)
     t = re.sub(r'!{3,}', '!!', t)
     t = re.sub(r'\?{3,}', '??', t)
     t = re.sub(r'(?:!\?|\?!)[!?]*', '?!', t)
     t = re.sub(r'\s+([,.!?;:])', r'\1', t)
-    t = re.sub(r'\s+', ' ', t)
+    t = re.sub(r'\s+', ' ', t).strip()
     t = re.sub(r'\b[Bb]orn:\s*', '', t)
     t = re.sub(r'\b[Ee][Hh]\b', 'Éé', t)
     t = re.sub(r'\b[Uu][Hh]\b', 'Ãn', t)
