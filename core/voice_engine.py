@@ -502,6 +502,8 @@ def normalize_manga_text_for_tts(text):
     into phonetic Brazilian Portuguese for deterministic TTS pronunciation.
     """
     t = str(text or "").strip()
+    t = re.sub(r'\[\s*(?:sfx|nota)\s*:[^\]]*\]', ' ', t, flags=re.IGNORECASE).strip()
+    t = re.sub(r'(?<=\S)~+', '', t)
     if not t:
         return ""
     if t.isupper() and len(t) > 1:
