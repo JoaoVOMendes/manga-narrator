@@ -52,6 +52,8 @@ def test_normalize_manga_text_punctuation_and_onomatopoeia():
     assert normalize_manga_text_for_tts("[SFX: estrondo]") == ""
     assert normalize_manga_text_for_tts("[sfx: passos] [Nota: sussurro] Iruma~~~ [pausa] ok") == "Irúma... Tudo bem"
     assert normalize_manga_text_for_tts("[NOTA: off] HEY~!") == "Ei!"
+    assert normalize_manga_text_for_tts("「**Iruma**！？『*Calma*』、_ok_。」") == '"Irúma?!"Calma",Tudo bem."'
+    assert normalize_manga_text_for_tts("HEY！ **Iruma** _ok_ 。") == "Ei! Irúma Tudo bem."
 
 
 def test_filter_empty_mokuro_blocks_drops_blank_bubbles():
