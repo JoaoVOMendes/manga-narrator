@@ -1,6 +1,8 @@
 import os
 import re
 import threading
+from pathlib import Path
+from typing import Any, Mapping
 
 _LOCK = threading.Lock()
 _ALIGNER_MODEL = None
@@ -533,3 +535,81 @@ def export_ass_subtitles(
         if events:
             f.write("\n".join(events) + "\n")
     return output_ass
+
+
+def mokuro_to_narration_groups(
+    source: str | Path | Mapping[str, Any],
+    *,
+    default_character: str = "Narrador",
+    default_duration_per_word: float = 0.36,
+    min_block_duration: float = 1.0,
+    sort_rtl: bool = True,
+) -> list[dict[str, Any]]:
+    """Convert .mokuro pages -> blocks -> lines/bbox into export_ass_subtitles()-compatible groups."""
+    from core.panel_detector import parse_mokuro_document
+
+    doc = parse_mokuro_document(source, sort_rtl=sort_rtl)
+    groups: list[dict[str, Any]] = []
+    for page_idx, page in enumerate(doc["pages"]):
+        for block_idx, blk in enumerate(page["blocks"]):
+            text = str(blk.get("text") or "").strip()
+            if not text:
+                continue
+            tokens = [tok for tok in text.split() if tok]
+            weights = [spoken_word_weight(tok) for tok in tokens]
+            total_weight = max(1.0, sum(weights))
+            duration = max(min_block_duration, len(tokens) * float(default_duration_per_word))
+            words, cursor = [], 0.0
+            for tok, w in zip(tokens, weights):
+                seg_dur = duration * (w / total_weight)
+                words.append({"word": tok, "start": round(cursor, 3), "end": round(cursor + seg_dur, 3)})
+                cursor += seg_dur
+            groups.append({
+                "page_index": page_idx,
+                "block_index": block_idx,
+                "img_path": page["img_path"],
+                "img_width": page["img_width"],
+                "img_height": page["img_height"],
+                "bbox": list(blk["xyxy"]),
+                "lines": list(blk["lines"]),
+                "text": text,
+                "_dlg_timings": [{
+                    "character": default_character,
+                    "text": text,
+                    "start_offset": 0.0,
+                    "end_offset": round(duration, 3),
+                    "words": words,
+                }],
+            })
+    return groups
+
+
+def panel_groups_to_mokuro(
+    panel_groups: list[Mapping[str, Any]],
+    output_path: str | Path | None = None,
+    *,
+    title: str = "",
+    volume: str = "",
+) -> dict[str, Any]:
+    """Export narration panel_groups back into .mokuro pages -> blocks -> lines/bbox JSON."""
+    from core.panel_detector import export_mokuro_document
+
+    pages_by_key: dict[tuple[int, str], dict[str, Any]] = {}
+    for grp in panel_groups:
+        page_idx = int(grp.get("page_index", 0) or 0)
+        img_path = str(grp.get("img_path") or f"page_{page_idx + 1:03d}.png")
+        page = pages_by_key.setdefault((page_idx, img_path), {
+            "img_path": img_path,
+            "img_width": int(grp.get("img_width") or 0),
+            "img_height": int(grp.get("img_height") or 0),
+            "blocks": [],
+        })
+        raw_lines = grp.get("lines")
+        if not raw_lines:
+            timings = grp.get("_dlg_timings") or []
+            raw_lines = [str(dt.get("text") or "").strip() for dt in timings if str(dt.get("text") or "").strip()]
+        if not raw_lines and grp.get("text"):
+            raw_lines = [str(grp["text"]).strip()]
+        page["blocks"].append({"box": list(grp.get("bbox") or grp.get("box") or [0, 0, 0, 0]), "lines": list(raw_lines or [])})
+    ordered_pages = [pages_by_key[k] for k in sorted(pages_by_key.keys(), key=lambda item: item[0])]
+    return export_mokuro_document(ordered_pages, output_path=output_path, title=title, volume=volume)

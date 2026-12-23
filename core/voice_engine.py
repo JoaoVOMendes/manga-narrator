@@ -8,10 +8,18 @@ import asyncio
 import subprocess
 import itertools
 import urllib.request
-import edge_tts
-import edge_tts.communicate
-from elevenlabs.client import ElevenLabs
-from elevenlabs import VoiceSettings
+try:
+    import edge_tts
+    import edge_tts.communicate
+except ImportError:
+    edge_tts = None
+
+try:
+    from elevenlabs.client import ElevenLabs
+    from elevenlabs import VoiceSettings
+except ImportError:
+    ElevenLabs = None
+    VoiceSettings = None
 
 import shutil
 
@@ -30,8 +38,15 @@ _ELEVEN_CLIENT = None
 eleven_client = None
 
 
+def is_local_only_mode() -> bool:
+    """Return True when MANGA_LOCAL_ONLY enables deterministic offline-only synthesis."""
+    return str(os.getenv("MANGA_LOCAL_ONLY", "")).strip().lower() in {"1", "true", "yes", "on"}
+
+
 def get_eleven_client():
     global _ELEVEN_CLIENT, eleven_client, ELEVEN_API_KEY
+    if is_local_only_mode():
+        return None
     api_key = _get_env_api_key("ELEVEN_API_KEY", "ELEVENLABS_API_KEY") or ELEVEN_API_KEY
     if not api_key:
         return None
@@ -60,11 +75,14 @@ def _mkssml_ptbr(tc, escaped_text):
         "</speak>"
     )
 
-edge_tts.communicate.mkssml = _mkssml_ptbr
+if edge_tts is not None:
+    edge_tts.communicate.mkssml = _mkssml_ptbr
 
 _GEMINI_CLIENT = None
 def get_gemini_client():
     global _GEMINI_CLIENT, GEMINI_API_KEY
+    if is_local_only_mode():
+        return None
     api_key = _get_env_api_key("GEMINI_API_KEY", "GOOGLE_API_KEY") or GEMINI_API_KEY
     if not api_key:
         return None
@@ -462,14 +480,45 @@ def adjust_expressive_prosody(text, base_rate, base_pitch, emotion="neutro"):
     return f"{r_val:+d}%", f"{p_val:+d}Hz"
 
 
+_MANGA_ONOMATOPOEIA_RULES = (
+    (r'\b[Dd]oki[-\s]*[Dd]oki\b', 'Tum tum'),
+    (r'\b[Bb]a[-\s]*[Dd]ump\b', 'Tum tum'),
+    (r'\b[Gg]asp\b', 'Arf'),
+    (r'\b[Ss]igh\b', 'Ah'),
+    (r'\b[Gg]ulp\b', 'Glup'),
+    (r'\b[Tt]ch\b', 'Tsc'),
+    (r'\b[Kk]ya+h?\b', 'Ai'),
+    (r'\b[Nn]ani\b', 'O quê'),
+    (r'\b[Bb]aka+\b', 'Idiota'),
+    (r'\b[Bb]oom+\b', 'Bum'),
+    (r'\b[Cc]rash+\b', 'Crásh'),
+    (r'\b[Ss]lash+\b', 'Zás'),
+)
+
+
 def normalize_manga_text_for_tts(text):
     """
-    Normalizes manga dialogue and foreign proper nouns into phonetic Brazilian Portuguese
-    so TTS engines never switch to English/Spanish/Japanese pronunciation.
+    Normalizes manga dialogue, punctuation, onomatopoeia, and foreign proper nouns
+    into phonetic Brazilian Portuguese for deterministic TTS pronunciation.
     """
-    t = text.strip()
+    t = str(text or "").strip()
+    t = t.translate(str.maketrans("！？。、「」『』", '!?.,""""'))
+    t = re.sub(r'\*\*(?=\S)(.+?)(?<=\S)\*\*|\*(?=\S)(.+?)(?<=\S)\*|(?<!\w)_(?=\S)(.+?)(?<=\S)_(?!\w)', lambda m: m.group(1) or m.group(2) or m.group(3), t)
+    t = re.sub(r'\[\s*(?:sfx|nota)\s*:[^\]]*\]', ' ', t, flags=re.IGNORECASE).strip()
+    t = re.sub(r'(?<=\S)~+', '', t)
+    if not t:
+        return ""
     if t.isupper() and len(t) > 1:
         t = t.capitalize()
+    t = re.sub(r'\s*\[pausa\]\s*', '... ', t.replace("…", "..."), flags=re.IGNORECASE)
+    t = re.sub(r'\.{4,}', '...', t)
+    t = re.sub(r'\.{3,}(?:\s*\.{3,})+', '...', t)
+    t = re.sub(r'\s*[—–]\s*', ', ', t)
+    t = re.sub(r'!{3,}', '!!', t)
+    t = re.sub(r'\?{3,}', '??', t)
+    t = re.sub(r'(?:!\?|\?!)[!?]*', '?!', t)
+    t = re.sub(r'\s+([,.!?;:])', r'\1', t)
+    t = re.sub(r'\s+', ' ', t).strip()
     t = re.sub(r'\b[Bb]orn:\s*', '', t)
     t = re.sub(r'\b[Ee][Hh]\b', 'Éé', t)
     t = re.sub(r'\b[Uu][Hh]\b', 'Ãn', t)
@@ -482,7 +531,8 @@ def normalize_manga_text_for_tts(text):
     t = re.sub(r'\b[Yy][Ee][Aa][Hh]\b', 'Isso', t)
     t = re.sub(r'\b[Rr]eally\b', 'Sério', t)
     t = re.sub(r'\b[Oo][Kk]\b', 'Tudo bem', t)
-    t = re.sub(r'\b[Dd]oki\s+[Dd]oki\b', 'Tum tum', t)
+    for pattern, repl in _MANGA_ONOMATOPOEIA_RULES:
+        t = re.sub(pattern, repl, t)
     t = re.sub(r'\b[Oo]ji-san\b', 'vovô', t)
     t = re.sub(r'\b[Kk]ora\b', 'Ei', t)
     t = re.sub(r'\b[Ii]ruma-kun\b', 'Irúma-kun', t)
@@ -746,161 +796,197 @@ async def synthesize_gemini_tts(spoken_text, voice_name, style_desc, out_path, i
     return False
 
 
-async def synthesize_speech(text, character_name, obra_config, out_path, emotion="neutro"):
-    """
-    3-Level Fallback Cascade for Anime Dubbing Speech (100% Native PT-BR):
-      - Level 1: IdeaForge Voice Studio RVC (Mode 1A direct `/api/v1/tts` or Mode 1B hybrid `/api/v1/rvc/convert`)
-      - Level 2: Circular Pool of 4 Gemini Flash TTS models with emotional modulation (`emotion`)
-      - Level 3: Monolingual Native PT-BR Edge-TTS (`pt-BR-AntonioNeural` / `pt-BR-FranciscaNeural`)
-    """
-    char_info = obra_config.get("characters", {}).get(character_name)
-    if out_path:
-        os.makedirs(os.path.dirname(os.path.abspath(out_path)), exist_ok=True)
+TTS_PROVIDER_ALIASES = {
+    "kokoro": "kokoro", "f5": "f5", "f5_tts": "f5", "f5-tts": "f5",
+    "edge": "edge", "edge_tts": "edge", "edge-tts": "edge",
+    "cloud": "cloud", "gemini": "cloud", "elevenlabs": "cloud",
+}
+SUPPORTED_TTS_PROVIDERS = ("kokoro", "f5", "edge", "cloud")
 
-    if not char_info:
-        if "narrad" in character_name.lower():
-            char_info = {"engine": "local", "voice_id": "narrador_classico"}
-        else:
-            char_info = {"engine": "local", "voice_id": "figurante_homem"}
 
-    engine = char_info.get("engine", "local")
-    voice_id = char_info.get("voice_id", "narrador_classico")
+def normalize_tts_provider(provider_name):
+    cleaned = str(provider_name or "").strip().lower()
+    return TTS_PROVIDER_ALIASES.get(cleaned) if cleaned else None
 
-    cleaned = "".join(c for c in text if c.isalnum())
-    if not cleaned:
-        silent_cmd = [
-            FFMPEG, "-y",
-            "-f", "lavfi",
-            "-i", "anullsrc=r=44100:cl=stereo",
-            "-t", "1.2",
-            "-b:a", "192k",
-            out_path
-        ]
-        subprocess.run(silent_cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        return out_path
 
-    spoken_text = normalize_manga_text_for_tts(text)
-    is_narrator = "narrad" in str(character_name or "").strip().lower()
-    prof = VOICE_PROFILES.get(voice_id)
-    if not prof:
-        prof = VOICE_PROFILES["figurante_mulher"] if char_info.get("genero") == "feminino" else VOICE_PROFILES["figurante_homem"]
+def _write_silent_audio(out_path, duration_sec=1.2):
+    cmd = [FFMPEG, "-y", "-f", "lavfi", "-i", "anullsrc=r=44100:cl=stereo", "-t", str(duration_sec), "-b:a", "192k", out_path]
+    try:
+        subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except Exception:
+        pass
+    if not os.path.exists(out_path) or os.path.getsize(out_path) == 0:
+        with wave.open(out_path, "wb") as wf:
+            wf.setnchannels(1)
+            wf.setsampwidth(2)
+            wf.setframerate(24000)
+            wf.writeframes(b"\x00\x00" * int(24000 * float(duration_sec)))
+    return out_path
 
-    # LEVEL 0: Local Zero-Shot PT-BR Voice Cloning via F5-TTS (when explicitly configured as engine="f5_tts")
-    if engine == "f5_tts":
+
+def _synthesize_kokoro_raw(spoken_text, voice_id, out_wav, is_female=False):
+    """Best-effort local Kokoro TTS hook; returns False safely when unavailable."""
+    try:
+        from kokoro import KPipeline  # type: ignore
+        import numpy as np
+        import soundfile as sf
+        chunks = [audio for _, _, audio in KPipeline(lang_code="p")(spoken_text, voice="pf_dora" if is_female else "pm_alex")]
+        if not chunks:
+            return False
+        sf.write(out_wav, np.concatenate(chunks), 24000)
+        return os.path.exists(out_wav) and os.path.getsize(out_wav) > 0
+    except Exception:
+        return False
+
+
+class BaseTTSProvider:
+    name = "base"
+
+    async def synthesize(self, req: dict) -> bool:
+        raise NotImplementedError
+
+
+class KokoroTTSProvider(BaseTTSProvider):
+    name = "kokoro"
+
+    async def synthesize(self, req: dict) -> bool:
+        out_path, prof = req["out_path"], req["prof"]
+        raw_kokoro = out_path + ".kokoro.wav"
+        try:
+            ok = await asyncio.to_thread(_synthesize_kokoro_raw, req["spoken_text"], req["voice_id"], raw_kokoro, prof.get("is_female", False))
+            if ok and os.path.exists(raw_kokoro):
+                apply_vocal_mastering(raw_kokoro, out_path, is_female=prof.get("is_female", False), eq_freq=prof.get("eq_freq"), emotion=req["emotion"], is_narrator=req["is_narrator"])
+                return os.path.exists(out_path) and os.path.getsize(out_path) > 0
+        except Exception as e:
+            print(f"[VOICE_ENGINE WARNING] Kokoro TTS falhou ({e}).")
+        finally:
+            _cleanup_files(raw_kokoro)
+        return False
+
+
+class F5TTSProvider(BaseTTSProvider):
+    name = "f5"
+
+    async def synthesize(self, req: dict) -> bool:
+        out_path, char_info, prof = req["out_path"], req["char_info"], req["prof"]
         ref_audio = char_info.get("ref_audio") or prof.get("ref_audio")
-        ref_text = char_info.get("ref_text", "")
-        if ref_audio and os.path.exists(ref_audio):
-            raw_f5 = out_path + ".f5.wav"
+        if not ref_audio or not os.path.exists(ref_audio):
+            return False
+        raw_f5 = out_path + ".f5.wav"
+        try:
+            from core.f5_tts_engine import synthesize_f5_ptbr
+            ok_f5 = await asyncio.to_thread(synthesize_f5_ptbr, req["spoken_text"], ref_audio, raw_f5, char_info.get("ref_text", ""))
+            if ok_f5 and os.path.exists(raw_f5):
+                apply_vocal_mastering(raw_f5, out_path, is_female=prof.get("is_female", False), eq_freq=prof.get("eq_freq"), emotion=req["emotion"], is_narrator=req["is_narrator"])
+                return os.path.exists(out_path) and os.path.getsize(out_path) > 0
+        except Exception as e:
+            print(f"[VOICE_ENGINE WARNING] F5-TTS falhou ({e}).")
+        finally:
+            _cleanup_files(raw_f5)
+        return False
+
+
+class CloudTTSProvider(BaseTTSProvider):
+    name = "cloud"
+
+    async def synthesize(self, req: dict) -> bool:
+        if is_local_only_mode():
+            return False
+        out_path, char_info, prof = req["out_path"], req["char_info"], req["prof"]
+        engine, voice_id, spoken_text = req["engine"], req["voice_id"], req["spoken_text"]
+        emotion, is_narrator = req["emotion"], req["is_narrator"]
+
+        if engine == "elevenlabs":
+            el_client = get_eleven_client()
+            if el_client is None:
+                print("[VOICE_ENGINE WARNING] ELEVEN_API_KEY ausente; usando fallback Edge-TTS PT-BR.")
+                return False
+            settings = char_info.get("settings", {})
+            raw_el = out_path + ".el.mp3"
             try:
-                from core.f5_tts_engine import synthesize_f5_ptbr
-                ok_f5 = await asyncio.to_thread(
-                    synthesize_f5_ptbr,
-                    spoken_text,
-                    ref_audio,
-                    raw_f5,
-                    ref_text,
+                audio_gen = el_client.text_to_speech.convert(
+                    voice_id=voice_id, text=spoken_text, model_id="eleven_multilingual_v2",
+                    voice_settings=VoiceSettings(stability=settings.get("stability", 0.35), similarity_boost=settings.get("similarity_boost", 0.80), style=settings.get("style", 0.40), use_speaker_boost=True),
                 )
-                if ok_f5 and os.path.exists(raw_f5):
-                    apply_vocal_mastering(
-                        raw_f5,
-                        out_path,
-                        is_female=prof.get("is_female", False),
-                        eq_freq=prof.get("eq_freq"),
-                        emotion=emotion,
-                        is_narrator=is_narrator,
-                    )
-                    if os.path.exists(out_path) and os.path.getsize(out_path) > 1000:
-                        return out_path
+                with open(raw_el, "wb") as f:
+                    for chunk in audio_gen:
+                        f.write(chunk)
+                apply_vocal_mastering(raw_el, out_path, is_female=prof.get("is_female", False), eq_freq=prof.get("eq_freq"), emotion=emotion, is_narrator=is_narrator)
+                return os.path.exists(out_path) and os.path.getsize(out_path) > 0
             except Exception as e:
-                print(f"[VOICE_ENGINE WARNING] F5-TTS falhou ({e}).")
+                print(f"[VOICE_ENGINE WARNING] ElevenLabs falhou ({e}).")
+                return False
             finally:
-                _cleanup_files(raw_f5)
+                _cleanup_files(raw_el)
 
-    # LEVEL 1: Voice Studio RVC (Mode 1A Direct or Mode 1B Hybrid)
-    rvc_target_id = char_info.get("rvc_voice_id") or (voice_id if engine == "voice_studio_rvc" else prof.get("rvc_voice_id"))
-    if (engine == "voice_studio_rvc" or VOICE_STUDIO.check_health()) and rvc_target_id:
-        rvc_mode = char_info.get("rvc_mode", "direct_1a" if engine == "voice_studio_rvc" else "hybrid_1b")
-        if rvc_mode == "direct_1a":
-            ok_1a = await asyncio.to_thread(VOICE_STUDIO.synthesize_direct, spoken_text, rvc_target_id, emotion, out_path)
-            if ok_1a:
-                return out_path
-        elif rvc_mode == "hybrid_1b" and prof.get("gemini_voice"):
-            guide_mp3 = out_path + ".guide.mp3"
-            try:
-                ok_guide = await synthesize_gemini_tts(
-                    spoken_text,
-                    prof["gemini_voice"],
-                    prof.get("style", "natural em português do Brasil"),
-                    guide_mp3,
-                    is_female=prof.get("is_female", False),
-                    eq_freq=prof.get("eq_freq"),
-                    emotion=emotion,
-                    is_narrator=is_narrator
-                )
-                if ok_guide and os.path.exists(guide_mp3):
-                    ok_1b = await asyncio.to_thread(VOICE_STUDIO.convert_rvc, guide_mp3, rvc_target_id, out_path)
-                    if ok_1b:
-                        return out_path
-            finally:
-                _cleanup_files(guide_mp3)
+        rvc_target_id = char_info.get("rvc_voice_id") or (voice_id if engine == "voice_studio_rvc" else prof.get("rvc_voice_id"))
+        if (engine == "voice_studio_rvc" or VOICE_STUDIO.check_health()) and rvc_target_id:
+            rvc_mode = char_info.get("rvc_mode", "direct_1a" if engine == "voice_studio_rvc" else "hybrid_1b")
+            if rvc_mode == "direct_1a":
+                if await asyncio.to_thread(VOICE_STUDIO.synthesize_direct, spoken_text, rvc_target_id, emotion, out_path):
+                    return True
+            elif rvc_mode == "hybrid_1b" and prof.get("gemini_voice"):
+                guide_mp3 = out_path + ".guide.mp3"
+                try:
+                    if await synthesize_gemini_tts(spoken_text, prof["gemini_voice"], prof.get("style", "natural em português do Brasil"), guide_mp3, is_female=prof.get("is_female", False), eq_freq=prof.get("eq_freq"), emotion=emotion, is_narrator=is_narrator) and os.path.exists(guide_mp3):
+                        if await asyncio.to_thread(VOICE_STUDIO.convert_rvc, guide_mp3, rvc_target_id, out_path):
+                            return True
+                finally:
+                    _cleanup_files(guide_mp3)
 
-    # LEVEL 2: Primary Cloud-Free Pool -> Round-robin across the 4 Gemini TTS models (pt-BR) with emotion
-    if voice_id in VOICE_PROFILES or engine in ("local", "local_profile", "kokoro", "gemini", "voice_studio_rvc"):
-        if prof.get("gemini_voice"):
-            ok = await synthesize_gemini_tts(
-                spoken_text,
-                prof["gemini_voice"],
-                prof.get("style", "natural em português do Brasil"),
-                out_path,
-                is_female=prof.get("is_female", False),
-                eq_freq=prof.get("eq_freq"),
-                emotion=emotion,
-                is_narrator=is_narrator
-            )
-            if ok and os.path.exists(out_path) and os.path.getsize(out_path) > 1000:
-                return out_path
+        if prof.get("gemini_voice") and (voice_id in VOICE_PROFILES or engine in ("local", "local_profile", "kokoro", "gemini", "voice_studio_rvc", "cloud")):
+            if await synthesize_gemini_tts(spoken_text, prof["gemini_voice"], prof.get("style", "natural em português do Brasil"), out_path, is_female=prof.get("is_female", False), eq_freq=prof.get("eq_freq"), emotion=emotion, is_narrator=is_narrator):
+                return os.path.exists(out_path) and os.path.getsize(out_path) > 0
+        return False
 
-        # LEVEL 3: Emergency Fallback -> 100% Monolingual Native PT-BR Neural Voices
-        voice = prof.get("base", "pt-BR-AntonioNeural")
-        rate, pitch = adjust_expressive_prosody(text, prof.get("rate", "+4%"), prof.get("pitch", "+0Hz"), emotion=emotion)
-        raw_temp = out_path + ".raw.mp3"
-        pitched_temp = out_path + ".pitched.wav"
-        matched_temp = out_path + ".matched.wav"
+
+def resolve_edge_voice(prof=None, char_info=None, *, voice_id=None) -> str:
+    """Resolve PT-BR Edge-TTS neural voice from profile, character metadata, or voice_id."""
+    profile = prof if isinstance(prof, dict) else (VOICE_PROFILES.get(voice_id) if voice_id else None)
+    if isinstance(profile, dict):
+        base = str(profile.get("base") or "").strip()
+        if base:
+            return base
+    info = char_info if isinstance(char_info, dict) else {}
+    explicit = str(info.get("edge_voice") or "").strip()
+    if explicit:
+        return explicit
+    char_vid = info.get("voice_id")
+    if char_vid in VOICE_PROFILES and VOICE_PROFILES[char_vid].get("base"):
+        return str(VOICE_PROFILES[char_vid]["base"]).strip()
+    genero = str(info.get("genero") or "").strip().lower()
+    if genero in ("feminino", "female", "f") or (isinstance(profile, dict) and profile.get("is_female")):
+        return "pt-BR-FranciscaNeural"
+    return "pt-BR-AntonioNeural"
+
+
+class EdgeTTSProvider(BaseTTSProvider):
+    name = "edge"
+
+    async def synthesize(self, req: dict) -> bool:
+        if is_local_only_mode():
+            return False
+        out_path, prof, char_info = req["out_path"], req["prof"], req["char_info"]
+        voice = resolve_edge_voice(prof, char_info, voice_id=req.get("voice_id"))
+        rate, pitch = adjust_expressive_prosody(req["text"], prof.get("rate", "+4%"), prof.get("pitch", "+0Hz"), emotion=req["emotion"])
+        raw_temp, pitched_temp, matched_temp = out_path + ".raw.mp3", out_path + ".pitched.wav", out_path + ".matched.wav"
         for attempt in range(3):
             try:
-                communicate = edge_tts.Communicate(text=spoken_text, voice=voice, rate=rate, pitch=pitch)
-                await communicate.save(raw_temp)
-                pitch_st = float(prof.get("pitch_semitones", 0.0))
+                await edge_tts.Communicate(text=req["spoken_text"], voice=voice, rate=rate, pitch=pitch).save(raw_temp)
                 source_file = raw_temp
-                if abs(pitch_st) >= 0.2:
+                pitch_st = float(prof.get("pitch_semitones", 0.0))
+                if abs(pitch_st) >= 0.2 and (shutil.which(FFMPEG) or os.path.exists(FFMPEG)):
                     pitch_scale = 2.0 ** (pitch_st / 12.0)
-                    in_sr = 24000
-                    new_sr = int(in_sr * pitch_scale)
-                    tempo = 1.0 / pitch_scale
-                    cmd = [
-                        FFMPEG, "-y", "-i", raw_temp,
-                        "-af", f"asetrate={new_sr},atempo={tempo:.4f},aresample=44100",
-                        pitched_temp
-                    ]
+                    cmd = [FFMPEG, "-y", "-i", raw_temp, "-af", f"asetrate={int(24000 * pitch_scale)},atempo={1.0 / pitch_scale:.4f},aresample=44100", pitched_temp]
                     subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
                     if os.path.exists(pitched_temp):
                         source_file = pitched_temp
-
-                timbre_key = prof.get("timbre_ref")
-                if timbre_key:
-                    apply_acoustic_timbre_match(source_file, matched_temp, timbre_key)
-                    if os.path.exists(matched_temp) and os.path.getsize(matched_temp) > 1000:
+                if prof.get("timbre_ref"):
+                    apply_acoustic_timbre_match(source_file, matched_temp, prof["timbre_ref"])
+                    if os.path.exists(matched_temp) and os.path.getsize(matched_temp) > 0:
                         source_file = matched_temp
-
-                apply_vocal_mastering(
-                    source_file,
-                    out_path,
-                    is_female=prof.get("is_female", False),
-                    eq_freq=prof.get("eq_freq"),
-                    emotion=emotion,
-                    is_narrator=is_narrator
-                )
-                return out_path
+                apply_vocal_mastering(source_file, out_path, is_female=prof.get("is_female", False), eq_freq=prof.get("eq_freq"), emotion=req["emotion"], is_narrator=req["is_narrator"])
+                return os.path.exists(out_path) and os.path.getsize(out_path) > 0
             except Exception as e:
                 if attempt == 2:
                     print(f"[VOICE_ENGINE WARNING] Neural TTS falhou ({e})")
@@ -908,70 +994,71 @@ async def synthesize_speech(text, character_name, obra_config, out_path, emotion
                     await asyncio.sleep(0.4)
             finally:
                 _cleanup_files(raw_temp, pitched_temp, matched_temp)
+        return False
 
-    if engine == "elevenlabs":
-        el_client = get_eleven_client()
-        if el_client is not None:
-            settings = char_info.get("settings", {})
-            raw_el = out_path + ".el.mp3"
-            try:
-                audio_gen = el_client.text_to_speech.convert(
-                    voice_id=voice_id,
-                    text=spoken_text,
-                    model_id="eleven_multilingual_v2",
-                    voice_settings=VoiceSettings(
-                        stability=settings.get("stability", 0.35),
-                        similarity_boost=settings.get("similarity_boost", 0.80),
-                        style=settings.get("style", 0.40),
-                        use_speaker_boost=True
-                    )
-                )
-                with open(raw_el, 'wb') as f:
-                    for chunk in audio_gen:
-                        f.write(chunk)
-                apply_vocal_mastering(
-                    raw_el,
-                    out_path,
-                    is_female=prof.get("is_female", False),
-                    eq_freq=prof.get("eq_freq"),
-                    emotion=emotion,
-                    is_narrator=is_narrator,
-                )
-                if os.path.exists(out_path) and os.path.getsize(out_path) > 1000:
-                    return out_path
-            except Exception as e:
-                print(f"[VOICE_ENGINE WARNING] ElevenLabs falhou ({e}).")
-            finally:
-                _cleanup_files(raw_el)
-        else:
-            print("[VOICE_ENGINE WARNING] ELEVEN_API_KEY ausente; usando fallback Edge-TTS PT-BR.")
 
-    raw_temp = out_path + ".raw.mp3"
-    voice = "pt-BR-FranciscaNeural" if char_info.get("genero") == "feminino" else "pt-BR-AntonioNeural"
-    try:
-        communicate = edge_tts.Communicate(text=spoken_text, voice=voice, rate="+4%", pitch="-2Hz")
-        await communicate.save(raw_temp)
-        apply_vocal_mastering(
-            raw_temp,
-            out_path,
-            is_female=(voice == "pt-BR-FranciscaNeural"),
-            emotion=emotion,
-            is_narrator=is_narrator
-        )
-    except Exception:
-        silent_cmd = [
-            FFMPEG, "-y",
-            "-f", "lavfi",
-            "-i", "anullsrc=r=44100:cl=stereo",
-            "-t", "1.2",
-            "-b:a", "192k",
-            out_path
-        ]
-        subprocess.run(silent_cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    finally:
-        _cleanup_files(raw_temp)
+_TTS_PROVIDER_REGISTRY = {"kokoro": KokoroTTSProvider, "f5": F5TTSProvider, "edge": EdgeTTSProvider, "cloud": CloudTTSProvider}
 
-    return out_path
+
+def create_tts_provider(provider_name=None, *, fallback_to_offline=True, local_only=None) -> BaseTTSProvider:
+    """Explicit TTS provider factory supporting kokoro|f5|edge|cloud with safe offline fallback."""
+    use_local = is_local_only_mode() if local_only is None else bool(local_only)
+    raw = provider_name if provider_name is not None else os.getenv("MANGA_TTS_PROVIDER", "")
+    normalized = normalize_tts_provider(raw)
+    if use_local:
+        if normalized in {"kokoro", "f5"}:
+            return _TTS_PROVIDER_REGISTRY[normalized]()
+        if not fallback_to_offline:
+            raise ValueError(f"Unsupported MANGA_TTS_PROVIDER in local-only mode: {raw!r}")
+        return KokoroTTSProvider()
+    if normalized in _TTS_PROVIDER_REGISTRY:
+        return _TTS_PROVIDER_REGISTRY[normalized]()
+    if not fallback_to_offline:
+        raise ValueError(f"Unsupported MANGA_TTS_PROVIDER: {raw!r}")
+    if str(raw or "").strip():
+        print(f"[VOICE_ENGINE WARNING] Provedor TTS desconhecido '{raw}'; usando fallback offline 'edge'.")
+    return EdgeTTSProvider()
+
+
+def build_tts_fallback_chain(provider_name=None, engine_hint=None, *, local_only=None) -> list[BaseTTSProvider]:
+    """Resolve ordered provider chain with safe offline fallback to Edge-TTS or local-only chain."""
+    use_local = is_local_only_mode() if local_only is None else bool(local_only)
+    raw = provider_name if provider_name is not None else os.getenv("MANGA_TTS_PROVIDER", "")
+    if use_local:
+        normalized = normalize_tts_provider(raw)
+        if normalized == "f5" or (not str(raw or "").strip() and normalize_tts_provider(engine_hint) == "f5"):
+            return [F5TTSProvider(), KokoroTTSProvider()]
+        return [KokoroTTSProvider(), F5TTSProvider()]
+    if str(raw or "").strip():
+        primary = create_tts_provider(raw, fallback_to_offline=True)
+        return [primary] if primary.name == "edge" else [primary, EdgeTTSProvider()]
+    if engine_hint == "f5_tts":
+        return [F5TTSProvider(), CloudTTSProvider(), EdgeTTSProvider()]
+    return [CloudTTSProvider(), EdgeTTSProvider()]
+
+
+async def synthesize_speech(text, character_name, obra_config, out_path, emotion="neutro", *, local_only=None):
+    """Synthesize speech via MANGA_TTS_PROVIDER factory with offline Edge-TTS or local-only silent fallback."""
+    char_info = obra_config.get("characters", {}).get(character_name)
+    if out_path:
+        os.makedirs(os.path.dirname(os.path.abspath(out_path)), exist_ok=True)
+    if not char_info:
+        char_info = {"engine": "local", "voice_id": "narrador_classico" if "narrad" in character_name.lower() else "figurante_homem"}
+
+    engine, voice_id = char_info.get("engine", "local"), char_info.get("voice_id", "narrador_classico")
+    if not "".join(c for c in text if c.isalnum()):
+        return _write_silent_audio(out_path, duration_sec=1.2)
+
+    prof = VOICE_PROFILES.get(voice_id) or VOICE_PROFILES["figurante_mulher" if char_info.get("genero") == "feminino" else "figurante_homem"]
+    req = {
+        "text": text, "spoken_text": normalize_manga_text_for_tts(text), "character_name": character_name,
+        "char_info": char_info, "engine": engine, "voice_id": voice_id, "prof": prof,
+        "out_path": out_path, "emotion": emotion, "is_narrator": "narrad" in str(character_name or "").strip().lower(),
+    }
+    for provider in build_tts_fallback_chain(engine_hint=engine, local_only=local_only):
+        if await provider.synthesize(req):
+            return out_path
+    return _write_silent_audio(out_path, duration_sec=1.2)
 
 
 _WHISPER_MODEL = None
